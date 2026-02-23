@@ -20,29 +20,52 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Global flags
+	// Parse global flags from all args, stopping at the subcommand.
+	// We define them on the default FlagSet but parse only up to the subcommand.
 	loader := flag.String("loader", "", "Path to Firehose programmer binary (.mbn)")
 	verbose := flag.Bool("verbose", false, "Enable protocol-level debug logging")
 
-	subcommand := os.Args[1]
-	// Remaining args passed to subcommand flag sets
-	args := os.Args[2:]
+	// Find the subcommand: first non-flag argument.
+	// We allow global flags before the subcommand, e.g.:
+	//   bq268-edl --loader prog.mbn backup --out ./dump
+	//   bq268-edl backup --loader prog.mbn --out ./dump  (global flags after subcommand too)
+	// Strategy: parse up to first non-flag arg as subcommand.
+	args := os.Args[1:]
+	subcommand := ""
+	var subArgs []string
+
+	for i, a := range args {
+		if len(a) > 0 && a[0] != '-' {
+			subcommand = a
+			subArgs = args[i+1:]
+			// Parse global flags from everything before the subcommand.
+			flag.CommandLine.Parse(args[:i])
+			break
+		}
+	}
+
+	if subcommand == "" {
+		// All args were flags — try to parse them.
+		flag.Parse()
+		usage()
+		os.Exit(1)
+	}
 
 	switch subcommand {
 	case "backup":
-		cmd.Backup(args, loader, verbose)
+		cmd.Backup(subArgs, loader, verbose)
 	case "restore":
-		cmd.Restore(args, loader, verbose)
+		cmd.Restore(subArgs, loader, verbose)
 	case "verify":
-		cmd.Verify(args, loader, verbose)
+		cmd.Verify(subArgs, loader, verbose)
 	case "printgpt":
-		cmd.PrintGPT(args, loader, verbose)
+		cmd.PrintGPT(subArgs, loader, verbose)
 	case "read":
-		cmd.Read(args, loader, verbose)
+		cmd.Read(subArgs, loader, verbose)
 	case "write":
-		cmd.Write(args, loader, verbose)
+		cmd.Write(subArgs, loader, verbose)
 	case "reset":
-		cmd.Reset(args, loader, verbose)
+		cmd.Reset(subArgs, loader, verbose)
 	case "version":
 		fmt.Println(version)
 	case "-h", "--help", "help":
@@ -58,19 +81,19 @@ func usage() {
 	fmt.Fprintln(os.Stderr, `bq268-edl — correct EDL backup/restore tool for msm8909
 
 Usage:
-  bq268-edl <command> [flags]
+  bq268-edl [global flags] <command> [command flags]
 
 Commands:
-  backup    Read all partitions + GPT to directory
-  restore   Write partitions back from directory
-  verify    SHA256 verify dump against device
-  printgpt  Print partition table
-  read      Read single partition
-  write     Write single partition
-  reset     Reboot device
-  version   Print tool version
+  backup    --out ./dump          Read all partitions + GPT to directory
+  restore   --in  ./dump          Write partitions back from directory
+  verify    --in  ./dump          SHA256 verify dump against device
+  printgpt                        Print partition table
+  read      -p boot -o boot.img   Read single partition
+  write     -p boot -i boot.img   Write single partition
+  reset                           Reboot device
+  version                         Print tool version
 
 Global flags:
-  --loader PATH    Path to Firehose programmer binary (.mbn)
+  --loader PATH    Path to Firehose programmer binary (.mbn)  [required]
   --verbose        Enable protocol-level debug logging`)
 }

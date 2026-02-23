@@ -3,7 +3,7 @@ package cmd
 import (
 	"flag"
 	"fmt"
-	"os"
+	"log"
 )
 
 // Reset reboots the device.
@@ -13,7 +13,12 @@ func Reset(args []string, loader *string, verbose *bool) {
 
 	requireLoader(*loader)
 
-	fmt.Fprintf(os.Stderr, "reset: loader=%s verbose=%v\n", *loader, *verbose)
-	fmt.Fprintln(os.Stderr, "not yet implemented")
-	os.Exit(1)
+	dev, sess := mustConnect(*loader, *verbose)
+	defer dev.Close()
+
+	fmt.Println("Sending power reset...")
+	if err := sess.Reset(); err != nil {
+		log.Fatalf("reset: %v", err)
+	}
+	fmt.Println("Reset sent. Device is rebooting.")
 }

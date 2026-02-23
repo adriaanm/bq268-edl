@@ -1,0 +1,41 @@
+package cmd
+
+import (
+	"fmt"
+	"log"
+
+	"github.com/adriaan/bq268-edl/device"
+	"github.com/adriaan/bq268-edl/firehose"
+	"github.com/adriaan/bq268-edl/sahara"
+)
+
+// connect opens the USB device, uploads the loader via Sahara, and
+// establishes a Firehose session. The caller must call dev.Close() when done.
+func connect(loader string, verbose bool) (*device.Device, *firehose.Session, error) {
+	dev, err := device.Open(verbose)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open device: %w", err)
+	}
+
+	if err := sahara.Upload(dev, loader); err != nil {
+		dev.Close()
+		return nil, nil, fmt.Errorf("sahara: %w", err)
+	}
+
+	sess, err := firehose.Open(dev)
+	if err != nil {
+		dev.Close()
+		return nil, nil, fmt.Errorf("firehose: %w", err)
+	}
+
+	return dev, sess, nil
+}
+
+// mustConnect is like connect but calls log.Fatal on error.
+func mustConnect(loader string, verbose bool) (*device.Device, *firehose.Session) {
+	dev, sess, err := connect(loader, verbose)
+	if err != nil {
+		log.Fatalf("connect: %v", err)
+	}
+	return dev, sess
+}

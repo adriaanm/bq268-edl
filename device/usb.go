@@ -40,18 +40,16 @@ func Open(verbose bool) (*Device, error) {
 	dev, err := ctx.OpenDeviceWithVIDPID(VID, PID)
 	if err != nil {
 		ctx.Close()
-		return nil, fmt.Errorf("open USB device %04x:%04x: %w", VID, PID, err)
+		return nil, fmt.Errorf("open USB device %04x:%04x: %w", uint16(VID), uint16(PID), err)
 	}
 	if dev == nil {
 		ctx.Close()
-		return nil, fmt.Errorf("device %04x:%04x not found (is it in EDL mode?)", VID, PID)
+		return nil, fmt.Errorf("device %04x:%04x not found (is it in EDL mode?)", uint16(VID), uint16(PID))
 	}
 
-	if err := dev.SetAutoDetach(true); err != nil {
-		dev.Close()
-		ctx.Close()
-		return nil, fmt.Errorf("set auto-detach: %w", err)
-	}
+	// No SetAutoDetach: on macOS there is no kernel driver to detach and
+	// gousb would otherwise try to call libusb_detach_kernel_driver (which
+	// needs root) even when the device is already in the right config.
 
 	cfg, err := dev.Config(1)
 	if err != nil {
@@ -122,7 +120,7 @@ foundInterface:
 
 	if verbose {
 		fmt.Printf("[usb] opened %04x:%04x bulk-in=0x%02x bulk-out=0x%02x\n",
-			VID, PID,
+			uint16(VID), uint16(PID),
 			d.bulkIn.Desc.Number,
 			d.bulkOut.Desc.Number)
 	}

@@ -144,9 +144,8 @@ func ParseHelloReq(b []byte) (*HelloReq, error) {
 	return &p, nil
 }
 
-// ParseReadData decodes a READ_DATA from the remaining 12 bytes after the header.
-func ParseReadData(hdrBytes, rest []byte) (*ReadData, error) {
-	b := append(hdrBytes, rest...)
+// ParseReadData decodes a READ_DATA from a 20-byte packet buffer.
+func ParseReadData(b []byte) (*ReadData, error) {
 	var p ReadData
 	if err := unmarshalLE(b, &p); err != nil {
 		return nil, fmt.Errorf("parse READ_DATA: %w", err)
@@ -154,9 +153,8 @@ func ParseReadData(hdrBytes, rest []byte) (*ReadData, error) {
 	return &p, nil
 }
 
-// ParseReadData64 decodes a READ_DATA_64 from the remaining 24 bytes after the header.
-func ParseReadData64(hdrBytes, rest []byte) (*ReadData64, error) {
-	b := append(hdrBytes, rest...)
+// ParseReadData64 decodes a READ_DATA_64 from a 32-byte packet buffer.
+func ParseReadData64(b []byte) (*ReadData64, error) {
 	var p ReadData64
 	if err := unmarshalLE(b, &p); err != nil {
 		return nil, fmt.Errorf("parse READ_DATA_64: %w", err)
@@ -164,9 +162,8 @@ func ParseReadData64(hdrBytes, rest []byte) (*ReadData64, error) {
 	return &p, nil
 }
 
-// ParseEndTransfer decodes an END_TRANSFER from the remaining 8 bytes after the header.
-func ParseEndTransfer(hdrBytes, rest []byte) (*EndTransfer, error) {
-	b := append(hdrBytes, rest...)
+// ParseEndTransfer decodes an END_TRANSFER from a 16-byte packet buffer.
+func ParseEndTransfer(b []byte) (*EndTransfer, error) {
 	var p EndTransfer
 	if err := unmarshalLE(b, &p); err != nil {
 		return nil, fmt.Errorf("parse END_TRANSFER: %w", err)

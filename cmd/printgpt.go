@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"os"
 
 	"github.com/adriaan/bq268-edl/gpt"
 )
@@ -53,7 +52,6 @@ func PrintGPT(args []string, loader *string, verbose *bool) {
 	_ = sha // SHA recorded for future use
 
 	printTable(tbl)
-	os.Exit(0)
 }
 
 func printTable(tbl *gpt.Table) {

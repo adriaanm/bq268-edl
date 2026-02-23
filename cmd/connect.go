@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"log"
 
@@ -9,7 +10,7 @@ import (
 	"github.com/adriaan/bq268-edl/sahara"
 )
 
-// connect opens the USB device, uploads the loader via Sahara, and
+// connect opens the USB device, uploads the loader via Sahara if needed, and
 // establishes a Firehose session. The caller must call dev.Close() when done.
 func connect(loader string, verbose bool) (*device.Device, *firehose.Session, error) {
 	dev, err := device.Open(verbose)
@@ -18,8 +19,11 @@ func connect(loader string, verbose bool) (*device.Device, *firehose.Session, er
 	}
 
 	if err := sahara.Upload(dev, loader); err != nil {
-		dev.Close()
-		return nil, nil, fmt.Errorf("sahara: %w", err)
+		if !errors.Is(err, sahara.ErrAlreadyFirehose) {
+			dev.Close()
+			return nil, nil, fmt.Errorf("sahara: %w", err)
+		}
+		// Device already has programmer running — proceed directly to Firehose.
 	}
 
 	sess, err := firehose.Open(dev)

@@ -71,7 +71,7 @@ func TestParseReadData(t *testing.T) {
 		DataLen:    4096,
 	}
 	full := marshalLE(&rd)
-	got, err := ParseReadData(full[:8], full[8:])
+	got, err := ParseReadData(full)
 	if err != nil {
 		t.Fatalf("ParseReadData: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestParseReadData64(t *testing.T) {
 		DataLen:    8192,
 	}
 	full := marshalLE(&rd)
-	got, err := ParseReadData64(full[:8], full[8:])
+	got, err := ParseReadData64(full)
 	if err != nil {
 		t.Fatalf("ParseReadData64: %v", err)
 	}

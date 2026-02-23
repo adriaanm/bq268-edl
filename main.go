@@ -30,18 +30,16 @@ func main() {
 	//   bq268-edl --loader prog.mbn backup --out ./dump
 	//   bq268-edl backup --loader prog.mbn --out ./dump  (global flags after subcommand too)
 	// Strategy: parse up to first non-flag arg as subcommand.
-	args := os.Args[1:]
+	// Parse global flags; flag.Parse stops at the first non-flag argument.
+	// Subcommand and its own flags are left in flag.Args().
+	flag.Parse()
+	rest := flag.Args()
+
 	subcommand := ""
 	var subArgs []string
-
-	for i, a := range args {
-		if len(a) > 0 && a[0] != '-' {
-			subcommand = a
-			subArgs = args[i+1:]
-			// Parse global flags from everything before the subcommand.
-			flag.CommandLine.Parse(args[:i])
-			break
-		}
+	if len(rest) > 0 {
+		subcommand = rest[0]
+		subArgs = rest[1:]
 	}
 
 	if subcommand == "" {

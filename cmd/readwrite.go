@@ -143,6 +143,17 @@ func findPartition(sess *firehose.Session, name string) (*gpt.Partition, error) 
 	if err != nil {
 		return nil, fmt.Errorf("parse GPT: %w", err)
 	}
+	// Re-read if the partition entry array extends beyond the initial 34 sectors.
+	if tbl.FirstUsable > 34 {
+		buf.Reset()
+		if _, err := sess.ReadSectors(0, tbl.FirstUsable, &buf, nil); err != nil {
+			return nil, fmt.Errorf("re-read GPT: %w", err)
+		}
+		tbl, err = gpt.Parse(buf.Bytes())
+		if err != nil {
+			return nil, fmt.Errorf("parse GPT (extended): %w", err)
+		}
+	}
 	for i := range tbl.Partitions {
 		if tbl.Partitions[i].Name == name {
 			return &tbl.Partitions[i], nil

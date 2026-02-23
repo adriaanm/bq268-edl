@@ -59,7 +59,27 @@ func Open(dev *device.Device) (*Session, error) {
 			resp.Attrs["TargetName"])
 	}
 
+	// Drain any trailing log packets the device sends after the configure ACK.
+	// The device emits an extra <log> after the ACK; if we don't consume it
+	// the programmer's IN FIFO stays occupied and it NAKs our next OUT write.
+	s.drainIn(500 * time.Millisecond)
+
 	return s, nil
+}
+
+// drainIn reads and discards any pending data from bulk IN until the pipe is
+// idle for the given timeout.
+func (s *Session) drainIn(timeout time.Duration) {
+	buf := make([]byte, 65536)
+	for {
+		n, err := s.dev.ReadSome(buf, timeout)
+		if err != nil || n == 0 {
+			return
+		}
+		if s.dev.Verbose {
+			fmt.Printf("[firehose] drain %d bytes\n", n)
+		}
+	}
 }
 
 // ReadSectors reads numSectors sectors starting at startSector into w.

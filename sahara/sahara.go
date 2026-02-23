@@ -85,16 +85,73 @@ func Upload(dev *device.Device, loaderPath string) error {
 		return fmt.Errorf("sahara: %w", err)
 	}
 	if dev.Verbose {
-		fmt.Printf("[sahara] HELLO_REQ: version=%d mode=0x%x\n", hello.Version, hello.Mode)
+		fmt.Printf("[sahara] HELLO_REQ: version=%d mode=0x%x cmdpacketlen=%d\n",
+			hello.Version, hello.Mode, hello.CmdPacketLength)
 	}
 
-	// Step 2: Send HELLO_RSP.
-	rsp := MakeHelloRsp(hello)
+	// Step 2: Send HELLO_RSP with COMMAND mode to enter command mode first.
+	// This matches the Python edl tool: it always enters command mode before
+	// uploading the loader, which is required by this device.
+	rsp := MakeHelloRsp(hello, ModeCommand)
 	if err := dev.Write(rsp, device.DefaultTimeout); err != nil {
-		return fmt.Errorf("sahara: send HELLO_RSP: %w", err)
+		return fmt.Errorf("sahara: send HELLO_RSP(command): %w", err)
 	}
 
-	// Step 3: Upload loop — service READ_DATA / READ_DATA_64 / END_TRANSFER.
+	// Step 3: Read CMD_READY — device acknowledges command mode.
+	n, err = dev.ReadSome(pkt, device.DefaultTimeout)
+	if err != nil {
+		return fmt.Errorf("sahara: read CMD_READY: %w", err)
+	}
+	if dev.Verbose {
+		dump := n
+		if dump > 16 {
+			dump = 16
+		}
+		fmt.Printf("[sahara] cmd_ready rx %d bytes: % x\n", n, pkt[:dump])
+	}
+	if n < 8 {
+		return fmt.Errorf("sahara: CMD_READY too short (%d bytes)", n)
+	}
+	cmdReadyHdr, err := ParseHdr(pkt[:8])
+	if err != nil {
+		return fmt.Errorf("sahara: CMD_READY header: %w", err)
+	}
+	if cmdReadyHdr.Cmd != CmdCmdReady {
+		return fmt.Errorf("sahara: expected CMD_READY (0x%02x), got 0x%02x", CmdCmdReady, cmdReadyHdr.Cmd)
+	}
+
+	// Step 4: Send SWITCH_MODE_REQ with COMMAND mode to trigger a fresh HELLO_REQ.
+	if dev.Verbose {
+		fmt.Printf("[sahara] sending SWITCH_MODE → mode=0x%x\n", ModeCommand)
+	}
+	if err := dev.Write(MakeSwitchMode(ModeCommand), device.DefaultTimeout); err != nil {
+		return fmt.Errorf("sahara: send SWITCH_MODE: %w", err)
+	}
+
+	// Step 5: Read the fresh HELLO_REQ the device sends after mode switch.
+	n, err = dev.ReadSome(pkt, device.DefaultTimeout)
+	if err != nil {
+		return fmt.Errorf("sahara: read HELLO_REQ (post-switch): %w", err)
+	}
+	if n < 48 {
+		return fmt.Errorf("sahara: HELLO_REQ (post-switch) too short (%d bytes)", n)
+	}
+	hello, err = ParseHelloReq(pkt[:48])
+	if err != nil {
+		return fmt.Errorf("sahara: %w", err)
+	}
+	if dev.Verbose {
+		fmt.Printf("[sahara] HELLO_REQ (post-switch): version=%d mode=0x%x cmdpacketlen=%d\n",
+			hello.Version, hello.Mode, hello.CmdPacketLength)
+	}
+
+	// Step 6: Send HELLO_RSP with IMAGE_TX_PENDING to start the upload.
+	rsp = MakeHelloRsp(hello, ModeImageTxPending)
+	if err := dev.Write(rsp, device.DefaultTimeout); err != nil {
+		return fmt.Errorf("sahara: send HELLO_RSP(upload): %w", err)
+	}
+
+	// Step 7: Upload loop — service READ_DATA / READ_DATA_64 / END_TRANSFER.
 	// Read full packets into the same 512-byte buffer (max USB bulk packet
 	// size) to avoid LIBUSB_ERROR_OVERFLOW when the device sends a complete
 	// packet but we only ask for the 8-byte header portion.
@@ -105,6 +162,13 @@ func Upload(dev *device.Device, loaderPath string) error {
 		}
 		if n < 8 {
 			return fmt.Errorf("sahara: packet too short (%d bytes)", n)
+		}
+		if dev.Verbose {
+			dump := n
+			if dump > 32 {
+				dump = 32
+			}
+			fmt.Printf("[sahara] rx %d bytes: % x\n", n, pkt[:dump])
 		}
 		h, err := ParseHdr(pkt[:8])
 		if err != nil {
@@ -144,8 +208,11 @@ func Upload(dev *device.Device, loaderPath string) error {
 			if err != nil {
 				return err
 			}
+			if dev.Verbose {
+				fmt.Printf("[sahara] END_TRANSFER: imageID=0x%x status=0x%x\n", et.ImageID, et.Status)
+			}
 			if et.Status != 0 {
-				return fmt.Errorf("sahara: END_TRANSFER status=0x%x (error)", et.Status)
+				return fmt.Errorf("sahara: END_TRANSFER imageID=0x%x status=0x%x (error)", et.ImageID, et.Status)
 			}
 			if dev.Verbose {
 				fmt.Printf("[sahara] END_TRANSFER OK\n")
@@ -178,8 +245,10 @@ sendDone:
 		fmt.Printf("[sahara] complete — Firehose programmer running\n")
 	}
 
-	// Give the programmer a moment to initialise.
-	time.Sleep(200 * time.Millisecond)
+	// Give the Firehose programmer time to boot and initialise its USB stack.
+	// After a fresh Sahara upload the device needs ~1 s before it starts
+	// accepting XML commands on the bulk endpoints.
+	time.Sleep(1500 * time.Millisecond)
 	return nil
 }
 

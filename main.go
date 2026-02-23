@@ -22,7 +22,7 @@ func main() {
 
 	// Parse global flags from all args, stopping at the subcommand.
 	// We define them on the default FlagSet but parse only up to the subcommand.
-	loader := flag.String("loader", "", "Path to Firehose programmer binary (.mbn)")
+	loader := flag.String("loader", "loader/fhprg_peek.bin", "Path to Firehose programmer binary (.mbn)")
 	verbose := flag.Bool("verbose", false, "Enable protocol-level debug logging")
 
 	// Find the subcommand: first non-flag argument.
@@ -92,6 +92,6 @@ Commands:
   version                         Print tool version
 
 Global flags:
-  --loader PATH    Path to Firehose programmer binary (.mbn)  [required]
+  --loader PATH    Path to Firehose programmer binary (.mbn)  [default: loader/fhprg_peek.bin]
   --verbose        Enable protocol-level debug logging`)
 }

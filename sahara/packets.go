@@ -16,6 +16,8 @@ const (
 	CmdEndXfer    = 0x04
 	CmdDoneReq    = 0x05
 	CmdDoneRsp    = 0x06
+	CmdSwitchMode = 0x0c
+	CmdCmdReady   = 0x0b
 	CmdReadData64 = 0x12
 )
 
@@ -105,17 +107,29 @@ func unmarshalLE(data []byte, v any) error {
 	return binary.Read(bytes.NewReader(data), binary.LittleEndian, v)
 }
 
-// MakeHelloRsp builds a HELLO_RSP echoing values from a HELLO_REQ.
-func MakeHelloRsp(req *HelloReq) []byte {
+// MakeHelloRsp builds a HELLO_RSP with the given mode.
+// CmdPacketLength=0 and Reserved={1,2,3,4,5,6} match the Python edl tool exactly.
+func MakeHelloRsp(req *HelloReq, mode uint32) []byte {
 	rsp := HelloRsp{
 		Cmd:             CmdHelloRsp,
 		Len:             0x30,
 		Version:         req.Version,
 		VersionMin:      1,
-		CmdPacketLength: req.CmdPacketLength,
-		Mode:            ModeImageTxPending,
+		CmdPacketLength: 0,
+		Mode:            mode,
+		Reserved:        [6]uint32{1, 2, 3, 4, 5, 6},
 	}
 	return marshalLE(&rsp)
+}
+
+// MakeSwitchMode builds a SWITCH_MODE_REQ packet.
+func MakeSwitchMode(mode uint32) []byte {
+	type switchModeReq struct {
+		Cmd  uint32
+		Len  uint32
+		Mode uint32
+	}
+	return marshalLE(&switchModeReq{Cmd: CmdSwitchMode, Len: 0x0c, Mode: mode})
 }
 
 // MakeDoneReq builds a DONE_REQ packet.

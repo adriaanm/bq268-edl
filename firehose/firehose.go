@@ -167,9 +167,15 @@ func (s *Session) WriteSectors(startSector, numSectors uint64, r io.Reader, prog
 }
 
 // GetSHA256 asks the device to compute the SHA256 of a sector range.
-// Returns ("", nil, nil) if the device NAKs (not supported), with a warning logged.
+// Returns ("", nil) if the device NAKs (not supported), with a warning logged.
+// The response timeout scales with partition size (~1 s per MB, min 10 s).
 func (s *Session) GetSHA256(startSector, numSectors uint64) (string, error) {
-	resp, err := s.cmd(SHA256Cmd(startSector, numSectors))
+	sizeBytes := numSectors * 512
+	timeout := time.Duration(sizeBytes/(1<<20)+1)*time.Second + 10*time.Second
+	if timeout < device.DefaultTimeout {
+		timeout = device.DefaultTimeout
+	}
+	resp, err := s.cmdTimeout(SHA256Cmd(startSector, numSectors), timeout)
 	if err != nil {
 		return "", fmt.Errorf("getsha256digest [%d+%d]: %w", startSector, numSectors, err)
 	}
@@ -192,28 +198,40 @@ func (s *Session) Reset() error {
 	return nil
 }
 
-// cmd sends an XML command and reads the response.
+// cmd sends an XML command and reads the response using DefaultTimeout.
 func (s *Session) cmd(xmlBytes []byte) (*Response, error) {
+	return s.cmdTimeout(xmlBytes, device.DefaultTimeout)
+}
+
+// cmdTimeout sends an XML command and reads the response with the given timeout.
+func (s *Session) cmdTimeout(xmlBytes []byte, timeout time.Duration) (*Response, error) {
 	if s.dev.Verbose {
 		fmt.Printf("[firehose] >> %s\n", xmlBytes)
 	}
 	if err := s.dev.Write(xmlBytes, device.DefaultTimeout); err != nil {
 		return nil, fmt.Errorf("send XML command: %w", err)
 	}
-	return s.readResponse()
+	return s.readResponseTimeout(timeout)
 }
 
-// readResponse reads from bulk IN until a <response> element is found.
+// readResponse reads from bulk IN until a <response> element is found,
+// using DefaultTimeout.
 func (s *Session) readResponse() (*Response, error) {
+	return s.readResponseTimeout(device.DefaultTimeout)
+}
+
+// readResponseTimeout reads from bulk IN until a <response> element is found,
+// using the given timeout as both the overall deadline and per-read timeout.
+func (s *Session) readResponseTimeout(timeout time.Duration) (*Response, error) {
 	var buf bytes.Buffer
 	rbuf := make([]byte, 65536)
 
-	deadline := time.Now().Add(device.DefaultTimeout)
+	deadline := time.Now().Add(timeout)
 	for !containsResponse(buf.Bytes()) {
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("firehose response timeout after %v", device.DefaultTimeout)
+			return nil, fmt.Errorf("firehose response timeout after %v", timeout)
 		}
-		n, err := s.dev.ReadSome(rbuf, device.DefaultTimeout)
+		n, err := s.dev.ReadSome(rbuf, timeout)
 		if err != nil {
 			return nil, fmt.Errorf("read response: %w", err)
 		}

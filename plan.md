@@ -1,5 +1,38 @@
 # bq268-edl: A Correct EDL Backup/Restore Tool for msm8909
 
+---
+
+## Journal / Learnings
+
+### 2026-02-23 — Initial implementation complete
+
+**gousb API notes:**
+- `cfg.Interface(num, alt)` returns `(*Interface, error)` — no `done` func (that's only `dev.DefaultInterface()`)
+- Use `InEndpoint.ReadContext(ctx, buf)` / `OutEndpoint.WriteContext(ctx, buf)` directly; context timeout is the right mechanism
+- `NewStream` exists but creating/closing per-chunk is wrong; streams are for persistent prefetch
+
+**GPT totalsectors coincidence:**
+- For this BQ268 device (first_usable=34, last_usable=7634910, backup_lba=7634943):
+  `first_usable + last_usable = 7634944 = backup_lba + 1` — the Python bug coincidentally gives the correct answer!
+- The bug manifests when first_usable is alignment-padded (e.g. 2048): then `first+last = total-1` (off by 1)
+- Synthetic tests use first_usable=2048 to demonstrate divergence; real device test confirms correct parsing
+
+**Real device GPT (from testdata/gpt_main0.bin):**
+- 36 partitions, sectors 0..7634943 (7634944 total = 3.64 GiB eMMC)
+- backup_lba=7634943, first_usable=34, last_usable=7634910
+
+**Firehose XML parsing:**
+- Device sometimes sends multiple XML fragments in one bulk transfer; wrap in synthetic `<root>` to parse
+- `getsha256digest` returns digest in `<log value="Digest abcdef..."/>` — parse with string prefix match
+- A NAK on `getsha256digest` means device doesn't support it — warn but don't fail
+
+**Architecture decisions:**
+- `cmd/connect.go` shared helper avoids repeating device-open+sahara+firehose in every command
+- `receiveData` uses tee-write pattern (write to file + hash simultaneously) for streaming SHA256
+- Byte accounting: `bytes_expected = num_sectors * 512` tracked separately from `bytes_transferred` and `bytes_on_disk`; all three must match
+
+---
+
 ## Context
 
 The existing Python EDL tool ([bkerler/edl](https://github.com/bkerler/edl)) has several correctness bugs that matter for reliable device backup and restore:
@@ -388,20 +421,22 @@ System requirement: `libusb-1.0` installed (`brew install libusb` on macOS).
 
 ## Implementation Order
 
-1. **`device/usb.go`** — USB open/close/read/write with timeouts
-2. **`sahara/packets.go`** — Packet struct definitions + encode/decode
-3. **`sahara/sahara.go`** — Handshake + loader upload state machine
-4. **`firehose/xml.go`** — XML command builder + response parser
-5. **`firehose/firehose.go`** — Configure, read, write, sha256, reset
-6. **`firehose/transfer.go`** — Bulk transfer with streaming SHA256 + progress
-7. **`gpt/gpt.go`** — GPT parsing with correct totalsectors
-8. **`manifest/manifest.go`** — manifest.json read/write
-9. **`cmd/printgpt.go`** — First end-to-end testable command
-10. **`cmd/backup.go`** — Full backup with per-partition SHA256 verification
-11. **`cmd/verify.go`** — Verify dump against live device
-12. **`cmd/restore.go`** — Restore with pre-checks + post-write verification
-13. **`cmd/readwrite.go`** + **`cmd/reset.go`** — Single partition ops + reset
-14. **`main.go`** — Wire commands together
+1. ✅ **`device/usb.go`** — USB open/close/read/write with timeouts
+2. ✅ **`sahara/packets.go`** — Packet struct definitions + encode/decode
+3. ✅ **`sahara/sahara.go`** — Handshake + loader upload state machine
+4. ✅ **`firehose/xml.go`** — XML command builder + response parser
+5. ✅ **`firehose/firehose.go`** — Configure, read, write, sha256, reset
+6. ✅ **`firehose/transfer.go`** — Bulk transfer with streaming SHA256 + progress
+7. ✅ **`gpt/gpt.go`** — GPT parsing with correct totalsectors
+8. ✅ **`manifest/manifest.go`** — manifest.json read/write
+9. ✅ **`cmd/printgpt.go`** — First end-to-end testable command
+10. ✅ **`cmd/backup.go`** — Full backup with per-partition SHA256 verification
+11. ✅ **`cmd/verify.go`** — Verify dump against live device
+12. ✅ **`cmd/restore.go`** — Restore with pre-checks + post-write verification
+13. ✅ **`cmd/readwrite.go`** + **`cmd/reset.go`** — Single partition ops + reset
+14. ✅ **`main.go`** — Wire commands together
+
+**All implementation phases complete. Pending: integration testing against live device.**
 
 ## Testing Strategy
 

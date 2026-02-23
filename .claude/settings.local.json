@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(mkdir -p /Users/adriaan/g/bq268-edl/testdata && go mod tidy 2>&1)",
+      "Bash(go build:*)",
+      "Bash(git add:*)"
+    ]
+  }
+}

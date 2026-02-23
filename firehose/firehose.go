@@ -1,1 +1,235 @@
+// Package firehose implements the Qualcomm Firehose XML-over-USB protocol.
+// After Sahara completes, the Firehose programmer is running on-device.
+// All commands are XML; the device responds with ACK/NAK + optional log entries.
 package firehose
+
+import (
+	"bytes"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"strconv"
+	"time"
+
+	"github.com/adriaan/bq268-edl/device"
+)
+
+// Session holds a configured Firehose session.
+type Session struct {
+	dev                           *device.Device
+	maxPayloadSizeToTarget        int // write chunk size
+	maxPayloadSizeFromTarget      int // read chunk size (informational)
+}
+
+// Open configures a Firehose session.
+// It sends the configure command and negotiates transfer sizes.
+func Open(dev *device.Device) (*Session, error) {
+	s := &Session{
+		dev:                      dev,
+		maxPayloadSizeToTarget:   1048576,
+		maxPayloadSizeFromTarget: 8192,
+	}
+
+	resp, err := s.cmd(ConfigureCmd(s.maxPayloadSizeToTarget))
+	if err != nil {
+		return nil, fmt.Errorf("firehose configure: %w", err)
+	}
+	if !resp.ACK {
+		return nil, fmt.Errorf("firehose configure NAK: %v", resp.Logs)
+	}
+
+	// Use device-negotiated chunk sizes if provided.
+	if v := resp.Attrs["MaxPayloadSizeToTargetInBytes"]; v != "" {
+		n, err := strconv.Atoi(v)
+		if err == nil && n > 0 {
+			s.maxPayloadSizeToTarget = n
+		}
+	}
+	if v := resp.Attrs["MaxPayloadSizeFromTargetInBytes"]; v != "" {
+		n, err := strconv.Atoi(v)
+		if err == nil && n > 0 {
+			s.maxPayloadSizeFromTarget = n
+		}
+	}
+
+	if dev.Verbose {
+		fmt.Printf("[firehose] configured: write_chunk=%d read_chunk=%d target=%q\n",
+			s.maxPayloadSizeToTarget,
+			s.maxPayloadSizeFromTarget,
+			resp.Attrs["TargetName"])
+	}
+
+	return s, nil
+}
+
+// ReadSectors reads numSectors sectors starting at startSector into w.
+// Returns the SHA256 of the received bytes.
+func (s *Session) ReadSectors(startSector, numSectors uint64, w io.Writer, progress func(done, total uint64)) ([]byte, error) {
+	totalBytes := numSectors * 512
+
+	// Send read command and get initial ACK.
+	resp, err := s.cmd(ReadCmd(startSector, numSectors))
+	if err != nil {
+		return nil, fmt.Errorf("read sectors [%d+%d]: send cmd: %w", startSector, numSectors, err)
+	}
+	if !resp.ACK {
+		return nil, fmt.Errorf("read sectors [%d+%d]: NAK: %v", startSector, numSectors, resp.Logs)
+	}
+
+	var pw io.Writer = w
+	if progress != nil {
+		pw = &progressWriter{w: w, total: totalBytes, callback: progress}
+	}
+
+	result, err := receiveData(s.dev, pw, numSectors)
+	if err != nil {
+		return nil, fmt.Errorf("read sectors [%d+%d]: %w", startSector, numSectors, err)
+	}
+
+	if result.BytesTransferred != totalBytes {
+		return nil, fmt.Errorf("read sectors [%d+%d]: transferred %d bytes, expected %d",
+			startSector, numSectors, result.BytesTransferred, totalBytes)
+	}
+
+	// Read trailing XML ACK.
+	finalResp, err := readResponseXML(s.dev, nil)
+	if err != nil {
+		return nil, fmt.Errorf("read sectors [%d+%d]: trailing ACK: %w", startSector, numSectors, err)
+	}
+	if !finalResp.ACK {
+		return nil, fmt.Errorf("read sectors [%d+%d]: final NAK: %v", startSector, numSectors, finalResp.Logs)
+	}
+
+	if s.dev.Verbose {
+		fmt.Printf("[firehose] read [%d+%d] = %d bytes SHA256=%s\n",
+			startSector, numSectors, result.BytesTransferred,
+			hex.EncodeToString(result.SHA256[:8])+"...")
+	}
+
+	return result.SHA256, nil
+}
+
+// WriteSectors writes data from r to numSectors sectors starting at startSector.
+// Returns the SHA256 of the written bytes.
+func (s *Session) WriteSectors(startSector, numSectors uint64, r io.Reader, progress func(done, total uint64)) ([]byte, error) {
+	totalBytes := numSectors * 512
+
+	// Send program command and get initial ACK.
+	resp, err := s.cmd(ProgramCmd(startSector, numSectors))
+	if err != nil {
+		return nil, fmt.Errorf("write sectors [%d+%d]: send cmd: %w", startSector, numSectors, err)
+	}
+	if !resp.ACK {
+		return nil, fmt.Errorf("write sectors [%d+%d]: NAK: %v", startSector, numSectors, resp.Logs)
+	}
+
+	var src io.Reader = r
+	if progress != nil {
+		// Wrap with a counting reader for progress reporting.
+		src = &countingReader{r: r, total: totalBytes, callback: progress}
+	}
+
+	sha, err := sendData(s.dev, src, totalBytes, s.maxPayloadSizeToTarget)
+	if err != nil {
+		return nil, fmt.Errorf("write sectors [%d+%d]: %w", startSector, numSectors, err)
+	}
+
+	// Read final XML ACK.
+	finalResp, err := s.readResponse()
+	if err != nil {
+		return nil, fmt.Errorf("write sectors [%d+%d]: final ACK: %w", startSector, numSectors, err)
+	}
+	if !finalResp.ACK {
+		return nil, fmt.Errorf("write sectors [%d+%d]: final NAK: %v", startSector, numSectors, finalResp.Logs)
+	}
+
+	return sha, nil
+}
+
+// GetSHA256 asks the device to compute the SHA256 of a sector range.
+// Returns ("", nil, nil) if the device NAKs (not supported), with a warning logged.
+func (s *Session) GetSHA256(startSector, numSectors uint64) (string, error) {
+	resp, err := s.cmd(SHA256Cmd(startSector, numSectors))
+	if err != nil {
+		return "", fmt.Errorf("getsha256digest [%d+%d]: %w", startSector, numSectors, err)
+	}
+	if !resp.ACK {
+		// Device doesn't support it — caller should log a warning.
+		return "", nil
+	}
+	hex, ok := FindSHA256InLogs(resp.Logs)
+	if !ok {
+		return "", fmt.Errorf("getsha256digest [%d+%d]: ACK but no digest in logs: %v",
+			startSector, numSectors, resp.Logs)
+	}
+	return hex, nil
+}
+
+// Reset sends a power-reset command.
+func (s *Session) Reset() error {
+	// Best-effort: the device may not respond after reset.
+	_ = s.dev.Write(ResetCmd(), device.DefaultTimeout)
+	return nil
+}
+
+// cmd sends an XML command and reads the response.
+func (s *Session) cmd(xmlBytes []byte) (*Response, error) {
+	if s.dev.Verbose {
+		fmt.Printf("[firehose] >> %s\n", xmlBytes)
+	}
+	if err := s.dev.Write(xmlBytes, device.DefaultTimeout); err != nil {
+		return nil, fmt.Errorf("send XML command: %w", err)
+	}
+	return s.readResponse()
+}
+
+// readResponse reads from bulk IN until a <response> element is found.
+func (s *Session) readResponse() (*Response, error) {
+	var buf bytes.Buffer
+	rbuf := make([]byte, 65536)
+
+	deadline := time.Now().Add(device.DefaultTimeout)
+	for !containsResponse(buf.Bytes()) {
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("firehose response timeout after %v", device.DefaultTimeout)
+		}
+		n, err := s.dev.ReadSome(rbuf, device.DefaultTimeout)
+		if err != nil {
+			return nil, fmt.Errorf("read response: %w", err)
+		}
+		buf.Write(rbuf[:n])
+		if buf.Len() > 1<<20 {
+			return nil, fmt.Errorf("response buffer overflow (%d bytes)", buf.Len())
+		}
+	}
+
+	resp, err := ParseResponse(buf.Bytes())
+	if err != nil {
+		return nil, err
+	}
+	if s.dev.Verbose {
+		ack := "NAK"
+		if resp.ACK {
+			ack = "ACK"
+		}
+		fmt.Printf("[firehose] << %s logs=%v\n", ack, resp.Logs)
+	}
+	return resp, nil
+}
+
+// countingReader wraps an io.Reader and calls progress on each read.
+type countingReader struct {
+	r        io.Reader
+	total    uint64
+	done     uint64
+	callback func(done, total uint64)
+}
+
+func (cr *countingReader) Read(p []byte) (int, error) {
+	n, err := cr.r.Read(p)
+	cr.done += uint64(n)
+	if cr.callback != nil {
+		cr.callback(cr.done, cr.total)
+	}
+	return n, err
+}

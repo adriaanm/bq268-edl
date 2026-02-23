@@ -375,7 +375,8 @@ After writing each partition during restore:
 ├── manifest/
 │   └── manifest.go         # manifest.json serialization/deserialization
 └── testdata/
-    └── gpt_primary.bin     # First 34 sectors from device (for unit tests)
+|    └── gpt_primary.bin     # First 34 sectors from device (for unit tests)
+
 ```
 
 ## Dependencies

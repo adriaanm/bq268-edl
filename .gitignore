@@ -1,1 +1,17 @@
-loader/*.bin
+# Build output
+bq268-edl
+
+# Device dumps and images
+dump/
+patched_dumps/
+*.img
+*.bin
+
+# Loader binaries (not redistributed)
+loader/
+
+# macOS
+.DS_Store
+
+# Editor / tool artifacts
+.vibe/

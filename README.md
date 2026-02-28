@@ -1,6 +1,6 @@
 # bq268-edl
 
-A Go tool for EDL (Emergency Download) backup and restore of BQ268 (msm8909/Snapdragon 210) devices with correctness as the top priority.
+A Go tool for EDL (Emergency Download) backup and restore of BQ268 (msm8909/Snapdragon 210) devices with correctness as the top priority. I'm using this tool to experiment with my personal Abbree GP-268/BQ-268 device. It probably also works with other EDL devices. No firehose loaders are provided in this repo. You can find the one for the BQ-268 [here](https://github.com/bkerler/Loaders/blob/main/qualcomm/model_generic/msm8909/009600e100000000_cc3153a80293939b_fhprg_peek.bin)
 
 ## Origin & License
 
@@ -127,8 +127,9 @@ manifest/         → manifest.json serialization
 
 ## Entering EDL Mode
 
-- **Physical EDL**: Hold Vol+ and Vol- while connecting USB (device stays in Sahara mode)
 - **ADB method**: `adb reboot edl` (device may auto-load programmer → Firehose mode)
+- **Physical EDL**: Hold Vol+ and Vol- while connecting USB (device stays in Sahara mode). No known way of doing this on BQ268.
+- **BOOT pins**: the BQ268 board has two boot pins that you can short to force the device to power on into EDL mode
 
 ## Dependencies
 

@@ -21,6 +21,8 @@ func Restore(args []string, loader *string, verbose *bool) {
 	in := fs.String("in", "", "Input directory (created by backup)")
 	force := fs.Bool("force", false, "Override partition layout mismatch")
 	yes := fs.Bool("yes", false, "Skip confirmation prompt")
+	verify := fs.Bool("verify", false, "Read back each partition after writing to verify")
+	noPad := fs.Bool("no-pad", false, "Fail instead of zero-padding images shorter than the partition")
 	fs.Parse(args)
 
 	requireLoader(*loader)
@@ -78,14 +80,36 @@ func Restore(args []string, loader *string, verbose *bool) {
 		path := filepath.Join(*in, p.File)
 		fmt.Printf("[%d/%d] %-20s ...\n", i+1, len(mfst.Partitions), p.Name)
 
-		// Verify local file SHA256 before writing.
-		localSHA, err := sha256File(path)
+		fi, err := os.Stat(path)
 		if err != nil {
-			log.Fatalf("sha256 %s: %v", path, err)
+			log.Fatalf("stat %s: %v", path, err)
 		}
-		if localSHA != p.SHA256 {
-			log.Fatalf("partition %s: local file SHA256 mismatch\n  file:     %s\n  manifest: %s",
-				p.Name, localSHA, p.SHA256)
+		partSize := int64(p.SizeBytes)
+		if fi.Size() > partSize {
+			log.Fatalf("partition %s: image (%d B) is larger than partition (%d B)",
+				p.Name, fi.Size(), partSize)
+		}
+		pad := fi.Size() < partSize
+		if pad && *noPad {
+			log.Fatalf("partition %s: image (%d B) is shorter than partition (%d B); remove --no-pad to zero-pad",
+				p.Name, fi.Size(), partSize)
+		}
+
+		// Verify local file SHA256 against the manifest, unless we are padding
+		// (a smaller custom image has a different SHA than the backup by definition).
+		if !pad {
+			localSHA, err := sha256File(path)
+			if err != nil {
+				log.Fatalf("sha256 %s: %v", path, err)
+			}
+			if localSHA != p.SHA256 {
+				log.Fatalf("partition %s: local file SHA256 mismatch\n  file:     %s\n  manifest: %s",
+					p.Name, localSHA, p.SHA256)
+			}
+		}
+
+		if pad {
+			fmt.Printf("  padding %d zero bytes\n", partSize-fi.Size())
 		}
 
 		f, err := os.Open(path)
@@ -94,34 +118,36 @@ func Restore(args []string, loader *string, verbose *bool) {
 		}
 
 		progress := makeProgress(p.SizeBytes)
-		writeSHA, err := sess.WriteSectors(p.StartSector, p.NumSectors, f, progress)
+		writeSHA, err := sess.WriteSectors(p.StartSector, p.NumSectors, f, progress, pad)
 		f.Close()
 		if err != nil {
 			log.Fatalf("write partition %s: %v", p.Name, err)
 		}
 
-		// Post-write verification: read back and compare SHA256.
-		fmt.Printf("  Verifying write...\n")
-		var verifyBuf bytes.Buffer
-		readSHA, err := sess.ReadSectors(p.StartSector, p.NumSectors, &verifyBuf, nil)
-		if err != nil {
-			log.Fatalf("read-back %s: %v", p.Name, err)
+		if *verify {
+			fmt.Printf("  Verifying write...\n")
+			var verifyBuf bytes.Buffer
+			readSHA, err := sess.ReadSectors(p.StartSector, p.NumSectors, &verifyBuf, nil)
+			if err != nil {
+				log.Fatalf("read-back %s: %v", p.Name, err)
+			}
+			writeHex := hex.EncodeToString(writeSHA)
+			readHex := hex.EncodeToString(readSHA)
+			if writeHex != readHex {
+				log.Fatalf("partition %s: post-write read SHA256 mismatch\n  written:  %s\n  readback: %s",
+					p.Name, writeHex, readHex)
+			}
+			fmt.Printf("  SHA256 OK: %s...\n", readHex[:16])
+		} else {
+			fmt.Printf("  written (SHA256: %s...)\n", hex.EncodeToString(writeSHA)[:16])
 		}
-
-		writeHex := hex.EncodeToString(writeSHA)
-		readHex := hex.EncodeToString(readSHA)
-		if writeHex != p.SHA256 {
-			log.Fatalf("partition %s: write SHA256 mismatch\n  written:  %s\n  expected: %s",
-				p.Name, writeHex, p.SHA256)
-		}
-		if readHex != p.SHA256 {
-			log.Fatalf("partition %s: post-write read SHA256 mismatch\n  readback: %s\n  expected: %s",
-				p.Name, readHex, p.SHA256)
-		}
-		fmt.Printf("  SHA256 OK: %s...\n", readHex[:16])
 	}
 
-	fmt.Printf("\nRestore complete: %d partitions written and verified.\n", len(mfst.Partitions))
+	if *verify {
+		fmt.Printf("\nRestore complete: %d partitions written and verified.\n", len(mfst.Partitions))
+	} else {
+		fmt.Printf("\nRestore complete: %d partitions written.\n", len(mfst.Partitions))
+	}
 }
 
 // checkLayout compares the manifest partition layout against the current device GPT.

@@ -95,28 +95,45 @@ func readResponseXML(dev *device.Device, already []byte) (*Response, error) {
 }
 
 // sendData streams all data from r to the device in chunks of chunkSize.
-// Returns the SHA256 of the data sent.
-func sendData(dev *device.Device, r io.Reader, totalBytes uint64, chunkSize int) ([]byte, error) {
+// If pad is true, any bytes not provided by r before totalBytes is reached
+// are filled with zeros. Returns the SHA256 of the data sent.
+func sendData(dev *device.Device, r io.Reader, totalBytes uint64, chunkSize int, pad bool) ([]byte, error) {
 	h := sha256.New()
 	buf := make([]byte, chunkSize)
 	var sent uint64
+	srcDone := false
 
 	for sent < totalBytes {
-		n, err := io.ReadFull(r, buf)
-		if n > 0 {
-			chunk := buf[:n]
-			h.Write(chunk)
-			if werr := dev.Write(chunk, device.BulkTimeout); werr != nil {
-				return nil, fmt.Errorf("send data at offset %d: %w", sent, werr)
+		want := totalBytes - sent
+		if uint64(chunkSize) < want {
+			want = uint64(chunkSize)
+		}
+		chunk := buf[:want]
+
+		if !srcDone {
+			n, err := io.ReadFull(r, chunk)
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
+				if !pad {
+					break // byte accounting will report the short send
+				}
+				srcDone = true
+				for i := n; i < len(chunk); i++ {
+					chunk[i] = 0
+				}
+			} else if err != nil {
+				return nil, fmt.Errorf("read source at offset %d: %w", sent, err)
 			}
-			sent += uint64(n)
+		} else {
+			for i := range chunk {
+				chunk[i] = 0
+			}
 		}
-		if err == io.EOF || err == io.ErrUnexpectedEOF {
-			break
+
+		h.Write(chunk)
+		if err := dev.Write(chunk, device.BulkTimeout); err != nil {
+			return nil, fmt.Errorf("send data at offset %d: %w", sent, err)
 		}
-		if err != nil {
-			return nil, fmt.Errorf("read source at offset %d: %w", sent, err)
-		}
+		sent += uint64(len(chunk))
 	}
 
 	if sent != totalBytes {

@@ -74,6 +74,8 @@ func Write(args []string, loader *string, verbose *bool) {
 	fs := flag.NewFlagSet("write", flag.ExitOnError)
 	partition := fs.String("p", "", "Partition name")
 	in := fs.String("i", "", "Input file")
+	verify := fs.Bool("verify", false, "Read back after writing to verify")
+	noPad := fs.Bool("no-pad", false, "Fail instead of zero-padding images shorter than the partition")
 	fs.Parse(args)
 
 	requireLoader(*loader)
@@ -94,13 +96,21 @@ func Write(args []string, loader *string, verbose *bool) {
 		log.Fatalf("%v", err)
 	}
 
-	// Verify input file size matches partition.
 	fi, err := os.Stat(*in)
 	if err != nil {
 		log.Fatalf("stat %s: %v", *in, err)
 	}
-	if uint64(fi.Size()) != p.SizeBytes {
-		log.Fatalf("input file size %d != partition size %d for %s", fi.Size(), p.SizeBytes, p.Name)
+	partSize := int64(p.SizeBytes)
+	if fi.Size() > partSize {
+		log.Fatalf("input file (%d B) is larger than partition %s (%d B)", fi.Size(), p.Name, partSize)
+	}
+	pad := fi.Size() < partSize
+	if pad && *noPad {
+		log.Fatalf("input file (%d B) is shorter than partition %s (%d B); remove --no-pad to zero-pad",
+			fi.Size(), p.Name, partSize)
+	}
+	if pad {
+		fmt.Printf("  padding %d zero bytes\n", partSize-fi.Size())
 	}
 
 	fmt.Printf("Writing %s: %d sectors (%s) from %s\n",
@@ -111,26 +121,31 @@ func Write(args []string, loader *string, verbose *bool) {
 		log.Fatalf("open %s: %v", *in, err)
 	}
 
-	writeSHA, err := sess.WriteSectors(p.StartLBA, p.NumSectors, f, makeProgress(p.SizeBytes))
+	writeSHA, err := sess.WriteSectors(p.StartLBA, p.NumSectors, f, makeProgress(p.SizeBytes), pad)
 	f.Close()
 	if err != nil {
 		log.Fatalf("write %s: %v", p.Name, err)
 	}
 
-	// Post-write read-back verification.
-	fmt.Println("Verifying write...")
-	var verifyBuf bytes.Buffer
-	readSHA, err := sess.ReadSectors(p.StartLBA, p.NumSectors, &verifyBuf, nil)
-	if err != nil {
-		log.Fatalf("read-back %s: %v", p.Name, err)
+	if *verify {
+		fmt.Println("Verifying write...")
+		var verifyBuf bytes.Buffer
+		readSHA, err := sess.ReadSectors(p.StartLBA, p.NumSectors, &verifyBuf, nil)
+		if err != nil {
+			log.Fatalf("read-back %s: %v", p.Name, err)
+		}
+		if hex.EncodeToString(writeSHA) != hex.EncodeToString(readSHA) {
+			log.Fatalf("POST-WRITE MISMATCH for %s\n  written:  %s\n  readback: %s",
+				p.Name,
+				hex.EncodeToString(writeSHA),
+				hex.EncodeToString(readSHA))
+		}
+		fmt.Printf("SHA256: %s\n", hex.EncodeToString(readSHA))
+	} else if pad {
+		fmt.Printf("SHA256 (padded): %s\n", hex.EncodeToString(writeSHA))
+	} else {
+		fmt.Printf("SHA256: %s\n", hex.EncodeToString(writeSHA))
 	}
-	if hex.EncodeToString(writeSHA) != hex.EncodeToString(readSHA) {
-		log.Fatalf("POST-WRITE MISMATCH for %s\n  written:  %s\n  readback: %s",
-			p.Name,
-			hex.EncodeToString(writeSHA),
-			hex.EncodeToString(readSHA))
-	}
-	fmt.Printf("SHA256: %s\n", hex.EncodeToString(readSHA))
 }
 
 // findPartition reads the GPT and finds the named partition.

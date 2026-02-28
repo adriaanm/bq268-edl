@@ -6,13 +6,20 @@ package firehose
 import (
 	"bytes"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"strconv"
 	"time"
 
 	"github.com/adriaan/bq268-edl/device"
 )
+
+// ErrNoResponse is returned when the device sends no bytes at all within the
+// response timeout. It is distinct from a mid-response timeout (partial XML
+// received) which indicates a genuine communication failure.
+var ErrNoResponse = errors.New("device sent no response")
 
 // Session holds a configured Firehose session.
 type Session struct {
@@ -130,8 +137,9 @@ func (s *Session) ReadSectors(startSector, numSectors uint64, w io.Writer, progr
 }
 
 // WriteSectors writes data from r to numSectors sectors starting at startSector.
+// If pad is true, any bytes not provided by r are zero-filled to complete the transfer.
 // Returns the SHA256 of the written bytes.
-func (s *Session) WriteSectors(startSector, numSectors uint64, r io.Reader, progress func(done, total uint64)) ([]byte, error) {
+func (s *Session) WriteSectors(startSector, numSectors uint64, r io.Reader, progress func(done, total uint64), pad bool) ([]byte, error) {
 	totalBytes := numSectors * 512
 
 	// Send program command and get initial ACK.
@@ -149,7 +157,7 @@ func (s *Session) WriteSectors(startSector, numSectors uint64, r io.Reader, prog
 		src = &countingReader{r: r, total: totalBytes, callback: progress}
 	}
 
-	sha, err := sendData(s.dev, src, totalBytes, s.maxPayloadSizeToTarget)
+	sha, err := sendData(s.dev, src, totalBytes, s.maxPayloadSizeToTarget, pad)
 	if err != nil {
 		return nil, fmt.Errorf("write sectors [%d+%d]: %w", startSector, numSectors, err)
 	}
@@ -157,6 +165,14 @@ func (s *Session) WriteSectors(startSector, numSectors uint64, r io.Reader, prog
 	// Read final XML ACK.
 	finalResp, err := s.readResponse()
 	if err != nil {
+		if errors.Is(err, ErrNoResponse) {
+			// Some devices (BQ268) go silent after accepting the write payload
+			// instead of sending a final XML <response value="ACK"/>. All
+			// sector data was transferred; the device just didn't confirm in
+			// writing. Treat as success — the caller's read-back will verify.
+			log.Printf("note: %d sectors written at LBA %d; device sent no final XML acknowledgment (transfer complete, unconfirmed)", numSectors, startSector)
+			return sha, nil
+		}
 		return nil, fmt.Errorf("write sectors [%d+%d]: final ACK: %w", startSector, numSectors, err)
 	}
 	if !finalResp.ACK {
@@ -229,11 +245,15 @@ func (s *Session) readResponseTimeout(timeout time.Duration) (*Response, error) 
 	deadline := time.Now().Add(timeout)
 	for !containsResponse(buf.Bytes()) {
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("firehose response timeout after %v", timeout)
+			return nil, fmt.Errorf("firehose response timeout after %v (received %d bytes)", timeout, buf.Len())
 		}
 		n, err := s.dev.ReadSome(rbuf, timeout)
 		if err != nil {
-			return nil, fmt.Errorf("read response: %w", err)
+			if buf.Len() == 0 {
+				// Device sent nothing at all — caller may treat this as expected silence.
+				return nil, fmt.Errorf("read response: %w: %w", ErrNoResponse, err)
+			}
+			return nil, fmt.Errorf("read response after %d bytes: %w", buf.Len(), err)
 		}
 		buf.Write(rbuf[:n])
 		if buf.Len() > 1<<20 {

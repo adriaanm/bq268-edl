@@ -12,8 +12,11 @@ import (
 
 // connect opens the USB device, uploads the loader via Sahara if needed, and
 // establishes a Firehose session. The caller must call dev.Close() when done.
-func connect(loader string, verbose bool) (*device.Device, *firehose.Session, error) {
+func connect(loader string, verbose, showLogs bool) (*device.Device, *firehose.Session, error) {
 	dev, err := device.Open(verbose)
+	if err == nil {
+		dev.ShowLogs = showLogs
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("open device: %w", err)
 	}
@@ -36,8 +39,8 @@ func connect(loader string, verbose bool) (*device.Device, *firehose.Session, er
 }
 
 // mustConnect is like connect but calls log.Fatal on error.
-func mustConnect(loader string, verbose bool) (*device.Device, *firehose.Session) {
-	dev, sess, err := connect(loader, verbose)
+func mustConnect(loader string, verbose, showLogs bool) (*device.Device, *firehose.Session) {
+	dev, sess, err := connect(loader, verbose, showLogs)
 	if err != nil {
 		log.Fatalf("connect: %v", err)
 	}

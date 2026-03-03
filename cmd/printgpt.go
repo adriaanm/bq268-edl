@@ -10,13 +10,13 @@ import (
 )
 
 // PrintGPT prints the partition table from the device.
-func PrintGPT(args []string, loader *string, verbose *bool) {
+func PrintGPT(args []string, loader *string, verbose *bool, showLogs *bool) {
 	fs := flag.NewFlagSet("printgpt", flag.ExitOnError)
 	fs.Parse(args)
 
 	requireLoader(*loader)
 
-	dev, sess := mustConnect(*loader, *verbose)
+	dev, sess := mustConnect(*loader, *verbose, *showLogs)
 	defer dev.Close()
 
 	// Read primary GPT: sectors 0 through 33 (34 sectors).

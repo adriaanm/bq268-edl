@@ -16,7 +16,7 @@ import (
 )
 
 // Restore writes partitions from a dump directory back to the device.
-func Restore(args []string, loader *string, verbose *bool) {
+func Restore(args []string, loader *string, verbose *bool, showLogs *bool) {
 	fs := flag.NewFlagSet("restore", flag.ExitOnError)
 	in := fs.String("in", "", "Input directory (created by backup)")
 	force := fs.Bool("force", false, "Override partition layout mismatch")
@@ -33,7 +33,7 @@ func Restore(args []string, loader *string, verbose *bool) {
 		log.Fatalf("load manifest: %v", err)
 	}
 
-	dev, sess := mustConnect(*loader, *verbose)
+	dev, sess := mustConnect(*loader, *verbose, *showLogs)
 	defer dev.Close()
 
 	// --- Pre-restore safety check: read current GPT ---

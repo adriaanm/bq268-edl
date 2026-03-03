@@ -11,7 +11,7 @@ import (
 )
 
 // Verify SHA256 checks a dump directory against the live device.
-func Verify(args []string, loader *string, verbose *bool) {
+func Verify(args []string, loader *string, verbose *bool, showLogs *bool) {
 	fs := flag.NewFlagSet("verify", flag.ExitOnError)
 	in := fs.String("in", "", "Input directory (created by backup)")
 	fs.Parse(args)
@@ -24,7 +24,7 @@ func Verify(args []string, loader *string, verbose *bool) {
 		log.Fatalf("load manifest: %v", err)
 	}
 
-	dev, sess := mustConnect(*loader, *verbose)
+	dev, sess := mustConnect(*loader, *verbose, *showLogs)
 	defer dev.Close()
 
 	fmt.Printf("Verifying %d partitions against device...\n\n", len(mfst.Partitions))

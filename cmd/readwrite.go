@@ -13,7 +13,7 @@ import (
 )
 
 // Read reads a single partition to a file.
-func Read(args []string, loader *string, verbose *bool) {
+func Read(args []string, loader *string, verbose *bool, showLogs *bool) {
 	fs := flag.NewFlagSet("read", flag.ExitOnError)
 	partition := fs.String("p", "", "Partition name")
 	out := fs.String("o", "", "Output file")
@@ -29,7 +29,7 @@ func Read(args []string, loader *string, verbose *bool) {
 		os.Exit(1)
 	}
 
-	dev, sess := mustConnect(*loader, *verbose)
+	dev, sess := mustConnect(*loader, *verbose, *showLogs)
 	defer dev.Close()
 
 	p, err := findPartition(sess, *partition)
@@ -70,7 +70,7 @@ func Read(args []string, loader *string, verbose *bool) {
 }
 
 // Write writes a file to a single partition.
-func Write(args []string, loader *string, verbose *bool) {
+func Write(args []string, loader *string, verbose *bool, showLogs *bool) {
 	fs := flag.NewFlagSet("write", flag.ExitOnError)
 	partition := fs.String("p", "", "Partition name")
 	in := fs.String("i", "", "Input file")
@@ -88,7 +88,7 @@ func Write(args []string, loader *string, verbose *bool) {
 		os.Exit(1)
 	}
 
-	dev, sess := mustConnect(*loader, *verbose)
+	dev, sess := mustConnect(*loader, *verbose, *showLogs)
 	defer dev.Close()
 
 	p, err := findPartition(sess, *partition)

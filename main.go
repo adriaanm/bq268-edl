@@ -24,6 +24,7 @@ func main() {
 	// We define them on the default FlagSet but parse only up to the subcommand.
 	loader := flag.String("loader", "loader/fhprg_peek.bin", "Path to Firehose programmer binary (.mbn)")
 	verbose := flag.Bool("verbose", false, "Enable protocol-level debug logging")
+	showLogs := flag.Bool("show-logs", false, "Print firehose <log> messages from device responses")
 
 	// Find the subcommand: first non-flag argument.
 	// We allow global flags before the subcommand, e.g.:
@@ -51,19 +52,21 @@ func main() {
 
 	switch subcommand {
 	case "backup":
-		cmd.Backup(subArgs, loader, verbose)
+		cmd.Backup(subArgs, loader, verbose, showLogs)
 	case "restore":
-		cmd.Restore(subArgs, loader, verbose)
+		cmd.Restore(subArgs, loader, verbose, showLogs)
 	case "verify":
-		cmd.Verify(subArgs, loader, verbose)
+		cmd.Verify(subArgs, loader, verbose, showLogs)
 	case "printgpt":
-		cmd.PrintGPT(subArgs, loader, verbose)
+		cmd.PrintGPT(subArgs, loader, verbose, showLogs)
 	case "read":
-		cmd.Read(subArgs, loader, verbose)
+		cmd.Read(subArgs, loader, verbose, showLogs)
 	case "write":
-		cmd.Write(subArgs, loader, verbose)
+		cmd.Write(subArgs, loader, verbose, showLogs)
+	case "storageinfo":
+		cmd.StorageInfo(subArgs, loader, verbose, showLogs)
 	case "reset":
-		cmd.Reset(subArgs, loader, verbose)
+		cmd.Reset(subArgs, loader, verbose, showLogs)
 	case "version":
 		fmt.Println(version)
 	case "-h", "--help", "help":
@@ -86,6 +89,7 @@ Commands:
   restore   --in  ./dump          Write partitions back from directory
   verify    --in  ./dump          SHA256 verify dump against device
   printgpt                        Print partition table
+  storageinfo                     Print eMMC storage information
   read      -p boot -o boot.img   Read single partition
   write     -p boot -i boot.img   Write single partition
   reset                           Reboot device
@@ -93,5 +97,6 @@ Commands:
 
 Global flags:
   --loader PATH    Path to Firehose programmer binary (.mbn)  [default: loader/fhprg_peek.bin]
-  --verbose        Enable protocol-level debug logging`)
+  --verbose        Enable protocol-level debug logging
+  --show-logs      Print firehose <log> messages from device responses`)
 }

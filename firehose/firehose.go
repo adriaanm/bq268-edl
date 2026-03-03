@@ -207,6 +207,19 @@ func (s *Session) GetSHA256(startSector, numSectors uint64) (string, error) {
 	return hex, nil
 }
 
+// GetStorageInfo queries eMMC storage information from the device.
+// Returns the log lines containing the storage info fields.
+func (s *Session) GetStorageInfo() ([]string, error) {
+	resp, err := s.cmd(StorageInfoCmd())
+	if err != nil {
+		return nil, fmt.Errorf("getstorageinfo: %w", err)
+	}
+	if !resp.ACK {
+		return nil, fmt.Errorf("getstorageinfo NAK: %v", resp.Logs)
+	}
+	return resp.Logs, nil
+}
+
 // Reset sends a power-reset command.
 func (s *Session) Reset() error {
 	// Best-effort: the device may not respond after reset.
@@ -271,6 +284,10 @@ func (s *Session) readResponseTimeout(timeout time.Duration) (*Response, error) 
 			ack = "ACK"
 		}
 		fmt.Printf("[firehose] << %s logs=%v\n", ack, resp.Logs)
+	} else if s.dev.ShowLogs && len(resp.Logs) > 0 {
+		for _, l := range resp.Logs {
+			fmt.Printf("[log] %s\n", l)
+		}
 	}
 	return resp, nil
 }

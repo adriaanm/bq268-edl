@@ -30,7 +30,8 @@ type Device struct {
 	intf    *gousb.Interface
 	bulkIn  *gousb.InEndpoint
 	bulkOut *gousb.OutEndpoint
-	Verbose bool
+	Verbose  bool
+	ShowLogs bool
 }
 
 // Open finds and opens the first EDL-mode device.

@@ -51,6 +51,11 @@ func SHA256Cmd(startSector, numSectors uint64) []byte {
 	))
 }
 
+// StorageInfoCmd builds a getstorageinfo XML command.
+func StorageInfoCmd() []byte {
+	return xmlCmd(`<getstorageinfo physical_partition_number="0" />`)
+}
+
 // ResetCmd builds a power-reset XML command.
 func ResetCmd() []byte {
 	return xmlCmd(`<power value="reset" />`)

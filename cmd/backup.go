@@ -15,7 +15,7 @@ import (
 )
 
 // Backup reads all partitions + GPT from the device to a directory.
-func Backup(args []string, loader *string, verbose *bool) {
+func Backup(args []string, loader *string, verbose *bool, showLogs *bool) {
 	fs := flag.NewFlagSet("backup", flag.ExitOnError)
 	out := fs.String("out", "./dump", "Output directory")
 	fs.Parse(args)
@@ -26,7 +26,7 @@ func Backup(args []string, loader *string, verbose *bool) {
 		log.Fatalf("create output dir %s: %v", *out, err)
 	}
 
-	dev, sess := mustConnect(*loader, *verbose)
+	dev, sess := mustConnect(*loader, *verbose, *showLogs)
 	defer dev.Close()
 
 	// --- Step 1: Read primary GPT ---

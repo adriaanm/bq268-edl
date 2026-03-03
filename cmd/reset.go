@@ -7,13 +7,13 @@ import (
 )
 
 // Reset reboots the device.
-func Reset(args []string, loader *string, verbose *bool) {
+func Reset(args []string, loader *string, verbose *bool, showLogs *bool) {
 	fs := flag.NewFlagSet("reset", flag.ExitOnError)
 	fs.Parse(args)
 
 	requireLoader(*loader)
 
-	dev, sess := mustConnect(*loader, *verbose)
+	dev, sess := mustConnect(*loader, *verbose, *showLogs)
 	defer dev.Close()
 
 	fmt.Println("Sending power reset...")

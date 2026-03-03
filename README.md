@@ -60,6 +60,7 @@ Commands:
   restore   --in  ./dump          Write partitions back from directory
   verify    --in  ./dump          SHA256 verify dump against device
   printgpt                        Print partition table
+  storageinfo                     Print eMMC storage information
   read      -p boot -o boot.img   Read single partition
   write     -p boot -i boot.img   Write single partition
   reset                           Reboot device
@@ -68,6 +69,7 @@ Commands:
 Global flags:
   --loader PATH    Path to Firehose programmer binary (.mbn)  [default: loader/fhprg_peek.bin]
   --verbose        Enable protocol-level debug logging
+  --show-logs      Print firehose <log> messages from device responses
 ```
 
 ### Examples
@@ -90,6 +92,15 @@ Global flags:
 
 # Write single partition
 ./bq268-edl write -p boot -i boot.img
+
+# Write with read-back verification
+./bq268-edl write -p boot -i boot.img --verify
+
+# Query eMMC storage info
+./bq268-edl storageinfo
+
+# Show device log messages during operations
+./bq268-edl --show-logs read -p boot -o boot.img
 ```
 
 ## Backup Format

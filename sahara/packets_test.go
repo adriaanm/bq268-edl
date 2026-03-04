@@ -33,7 +33,7 @@ func TestParseHelloReq(t *testing.T) {
 
 func TestMakeHelloRsp(t *testing.T) {
 	req := &HelloReq{Version: 2, CmdPacketLength: 20, Mode: ModeImageTxPending}
-	b := MakeHelloRsp(req)
+	b := MakeHelloRsp(req, ModeImageTxPending)
 	if len(b) != 48 {
 		t.Fatalf("HelloRsp len: got %d, want 48", len(b))
 	}

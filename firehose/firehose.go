@@ -302,13 +302,11 @@ func (s *Session) readWriteResponse() (*Response, error) {
 	rbuf := make([]byte, 65536)
 
 	timeout := device.DefaultTimeout
-	deadline := time.Now().Add(timeout)
+	var readErr error
 	for !containsResponse(buf.Bytes()) {
-		if time.Now().After(deadline) {
-			break
-		}
 		n, err := s.dev.ReadSome(rbuf, timeout)
 		if err != nil {
+			readErr = err
 			break
 		}
 		buf.Write(rbuf[:n])
@@ -345,6 +343,12 @@ func (s *Session) readWriteResponse() (*Response, error) {
 		}
 	}
 
+	if buf.Len() > 0 && readErr != nil {
+		return nil, fmt.Errorf("read write response after %d bytes: %w", buf.Len(), readErr)
+	}
+	if readErr != nil {
+		return nil, fmt.Errorf("read write response: %w: %w", ErrNoResponse, readErr)
+	}
 	return nil, fmt.Errorf("read write response: %w", ErrNoResponse)
 }
 

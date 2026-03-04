@@ -162,8 +162,9 @@ func (s *Session) WriteSectors(startSector, numSectors uint64, r io.Reader, prog
 		return nil, fmt.Errorf("write sectors [%d+%d]: %w", startSector, numSectors, err)
 	}
 
-	// Read final XML ACK.
-	finalResp, err := s.readResponse()
+	// Read final XML ACK. The device may send log entries (from our WP
+	// clear code cave) before the final response, or may go silent entirely.
+	finalResp, err := s.readWriteResponse()
 	if err != nil {
 		if errors.Is(err, ErrNoResponse) {
 			// Some devices (BQ268) go silent after accepting the write payload
@@ -290,6 +291,61 @@ func (s *Session) readResponseTimeout(timeout time.Duration) (*Response, error) 
 		}
 	}
 	return resp, nil
+}
+
+// readWriteResponse reads the final response after a write, tolerating
+// log-only XML fragments that arrive before the response (or before silence).
+// If the device sends logs but no <response>, the logs are printed and the
+// error is reported as ErrNoResponse so the caller can handle it gracefully.
+func (s *Session) readWriteResponse() (*Response, error) {
+	var buf bytes.Buffer
+	rbuf := make([]byte, 65536)
+
+	timeout := device.DefaultTimeout
+	deadline := time.Now().Add(timeout)
+	for !containsResponse(buf.Bytes()) {
+		if time.Now().After(deadline) {
+			break
+		}
+		n, err := s.dev.ReadSome(rbuf, timeout)
+		if err != nil {
+			break
+		}
+		buf.Write(rbuf[:n])
+		if buf.Len() > 1<<20 {
+			return nil, fmt.Errorf("response buffer overflow (%d bytes)", buf.Len())
+		}
+	}
+
+	data := buf.Bytes()
+
+	// Print any log entries we received, even if there's no <response>.
+	if len(data) > 0 {
+		if resp, err := ParseResponse(data); err == nil {
+			if s.dev.Verbose {
+				ack := "NAK"
+				if resp.ACK {
+					ack = "ACK"
+				}
+				fmt.Printf("[firehose] << %s logs=%v\n", ack, resp.Logs)
+			} else if s.dev.ShowLogs && len(resp.Logs) > 0 {
+				for _, l := range resp.Logs {
+					fmt.Printf("[log] %s\n", l)
+				}
+			}
+			return resp, nil
+		}
+		// Got some XML but no <response> — extract and show any logs.
+		if logs := extractLogs(data); len(logs) > 0 {
+			if s.dev.Verbose || s.dev.ShowLogs {
+				for _, l := range logs {
+					fmt.Printf("[log] %s\n", l)
+				}
+			}
+		}
+	}
+
+	return nil, fmt.Errorf("read write response: %w", ErrNoResponse)
 }
 
 // countingReader wraps an io.Reader and calls progress on each read.

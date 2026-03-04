@@ -147,3 +147,22 @@ func FindSHA256InLogs(logs []string) (string, bool) {
 func containsResponse(b []byte) bool {
 	return bytes.Contains(b, []byte("<response"))
 }
+
+// extractLogs extracts log values from XML data that may not contain a
+// <response> element. Used to show diagnostic logs from the device even
+// when the final ACK is missing.
+func extractLogs(data []byte) []string {
+	wrapped := []byte("<root>" + string(data) + "</root>")
+	type root struct {
+		Logs []xmlLog `xml:"data>log"`
+	}
+	var r root
+	if err := xml.Unmarshal(wrapped, &r); err != nil {
+		return nil
+	}
+	var logs []string
+	for _, l := range r.Logs {
+		logs = append(logs, l.Value)
+	}
+	return logs
+}

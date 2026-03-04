@@ -8,7 +8,14 @@
       "Bash(grep:*)",
       "Bash(go test:*)",
       "Bash(xxd:*)",
-      "Bash(python3:*)"
+      "Bash(python3:*)",
+      "Bash(go test ./... && go vet ./... 2>&1)",
+      "Bash(go build -o bq268-edl . && ./bq268-edl -loader loader/fhprg_peek.bin printgpt 2>&1)",
+      "Bash(go build -o bq268-edl . && ./bq268-edl --verbose printgpt 2>&1)",
+      "Bash(ls -la ~/g/bq268/backups/edl/*.bin)",
+      "Bash(ls:*)",
+      "Bash(find:*)",
+      "Bash(wc:*)"
     ]
   }
 }

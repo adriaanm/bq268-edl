@@ -97,7 +97,8 @@ func readResponseXML(dev *device.Device, already []byte) (*Response, error) {
 // sendData streams all data from r to the device in chunks of chunkSize.
 // If pad is true, any bytes not provided by r before totalBytes is reached
 // are filled with zeros. Returns the SHA256 of the data sent.
-func sendData(dev *device.Device, r io.Reader, totalBytes uint64, chunkSize int, pad bool) ([]byte, error) {
+// progress, if non-nil, is called after each chunk with (bytesSent, totalBytes).
+func sendData(dev *device.Device, r io.Reader, totalBytes uint64, chunkSize int, pad bool, progress func(done, total uint64)) ([]byte, error) {
 	h := sha256.New()
 	buf := make([]byte, chunkSize)
 	var sent uint64
@@ -134,6 +135,9 @@ func sendData(dev *device.Device, r io.Reader, totalBytes uint64, chunkSize int,
 			return nil, fmt.Errorf("send data at offset %d: %w", sent, err)
 		}
 		sent += uint64(len(chunk))
+		if progress != nil {
+			progress(sent, totalBytes)
+		}
 	}
 
 	if sent != totalBytes {

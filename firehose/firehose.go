@@ -151,13 +151,7 @@ func (s *Session) WriteSectors(startSector, numSectors uint64, r io.Reader, prog
 		return nil, fmt.Errorf("write sectors [%d+%d]: NAK: %v", startSector, numSectors, resp.Logs)
 	}
 
-	var src io.Reader = r
-	if progress != nil {
-		// Wrap with a counting reader for progress reporting.
-		src = &countingReader{r: r, total: totalBytes, callback: progress}
-	}
-
-	sha, err := sendData(s.dev, src, totalBytes, s.maxPayloadSizeToTarget, pad)
+	sha, err := sendData(s.dev, r, totalBytes, s.maxPayloadSizeToTarget, pad, progress)
 	if err != nil {
 		return nil, fmt.Errorf("write sectors [%d+%d]: %w", startSector, numSectors, err)
 	}
@@ -352,19 +346,3 @@ func (s *Session) readWriteResponse() (*Response, error) {
 	return nil, fmt.Errorf("read write response: %w", ErrNoResponse)
 }
 
-// countingReader wraps an io.Reader and calls progress on each read.
-type countingReader struct {
-	r        io.Reader
-	total    uint64
-	done     uint64
-	callback func(done, total uint64)
-}
-
-func (cr *countingReader) Read(p []byte) (int, error) {
-	n, err := cr.r.Read(p)
-	cr.done += uint64(n)
-	if cr.callback != nil {
-		cr.callback(cr.done, cr.total)
-	}
-	return n, err
-}

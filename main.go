@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 
 	"github.com/adriaan/bq268-edl/cmd"
 )
@@ -34,6 +35,14 @@ func main() {
 	// Parse global flags; flag.Parse stops at the first non-flag argument.
 	// Subcommand and its own flags are left in flag.Args().
 	flag.Parse()
+
+	// Resolve a relative loader path relative to the binary, not the working directory.
+	if !filepath.IsAbs(*loader) {
+		if exe, err := os.Executable(); err == nil {
+			*loader = filepath.Join(filepath.Dir(exe), *loader)
+		}
+	}
+
 	rest := flag.Args()
 
 	subcommand := ""
